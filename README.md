@@ -28,8 +28,9 @@ SolidCraftが拘束を解き、スケッチに関連付いた部材を再生成�
 | --- | --- |
 | 1. [初版のアーキテクチャ](docs/architecture.md) | 採用構成、責務、編集後の照合、受入条件 |
 | 2. [操作画面の設計案](docs/operation-ui.md) | パネル構成、操作の一覧、照合と表示、受入条件（案） |
-| 3. [標準版での実現性調査](docs/stock-solidcraft-feasibility.md) | CLIでの実測結果、再現用JSON、標準APIの制限 |
-| 4. [将来の本体拡張案](docs/solidcraft-interactive-tool-api.md) | 独自ハンドルや対話用WITを含む参考設計。初版の実装要件からは除外 |
+| 3. [保存と再編集の設計案](docs/persistence.md) | 文書内データの形式、IDの持ち方、照合の手順、編集ケース別の扱い（案） |
+| 4. [標準版での実現性調査](docs/stock-solidcraft-feasibility.md) | CLIでの実測結果、再現用JSON、標準APIの制限 |
+| 5. [将来の本体拡張案](docs/solidcraft-interactive-tool-api.md) | 独自ハンドルや対話用WITを含む参考設計。初版の実装要件からは除外 |
 
 ## AIや開発者が設計を引き継ぐとき
 
