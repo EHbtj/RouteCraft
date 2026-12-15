@@ -1,0 +1,25 @@
+{
+  "entry": "import-mesh",
+  "design": "t-mesh.sc",
+  "params": {
+    "name": "角パイプ",
+    "mesh": [
+      {
+        "type": "body",
+        "name": "ring-offset"
+      }
+    ],
+    "keep_mesh": true
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "area": 800,
+        "removed_mesh": false
+      }
+    },
+    "model": {
+      "body_count": 2
+    }
+  }
+}

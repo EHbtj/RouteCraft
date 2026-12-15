@@ -35,6 +35,11 @@ pub struct Section {
 
 pub fn parse(bytes: &[u8]) -> Result<Section, String> {
     let (tris, format) = read_triangles(bytes)?;
+    analyze(tris, format)
+}
+
+/// 三角形の並び（文書に挿入したメッシュボディなど）から断面を求める。
+pub fn analyze(tris: Vec<Tri>, format: &'static str) -> Result<Section, String> {
     if tris.is_empty() {
         return Err("三角形が1枚もありません".into());
     }
@@ -190,7 +195,7 @@ pub fn parse(bytes: &[u8]) -> Result<Section, String> {
     })
 }
 
-type Tri = [[f64; 3]; 3];
+pub type Tri = [[f64; 3]; 3];
 
 fn read_triangles(b: &[u8]) -> Result<(Vec<Tri>, &'static str), String> {
     if b.len() >= 84 {

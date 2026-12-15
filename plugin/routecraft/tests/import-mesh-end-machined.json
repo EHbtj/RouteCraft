@@ -1,0 +1,17 @@
+{
+  "entry": "import-mesh",
+  "design": "t-mesh.sc",
+  "params": {
+    "name": "角パイプ",
+    "mesh": [
+      {
+        "type": "body",
+        "name": "ring-end-machined"
+      }
+    ]
+  },
+  "expect": {
+    "error": "unsupported",
+    "message": "途中"
+  }
+}

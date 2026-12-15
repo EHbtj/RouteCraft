@@ -1,0 +1,12 @@
+{
+  "entry": "import-mesh",
+  "design": "t-mesh.sc",
+  "params": {
+    "name": "角パイプ",
+    "mesh": []
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "1つ選んで"
+  }
+}

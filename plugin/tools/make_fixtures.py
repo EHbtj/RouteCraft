@@ -72,6 +72,9 @@ def main():
                            {"command": "timeline.edit", "params": {"feature": "RC-g3", "set": {"profile.sketch": 2}}}],
             # 部材のフィーチャーを消した状態（参照切れ）
             "t-deleted": [register, *members, {"command": "timeline.delete", "params": {"feature": "RC-g2"}}],
+            # 標準の「メッシュの挿入」で合成STLを2つ入れた状態（メッシュからの取り込み用）
+            "t-mesh": [{"command": "file.insert_mesh", "params": {"path": str(TESTS / "stl" / f)}}
+                       for f in ("ring-offset.stl", "ring-end-machined.stl")],
         }
         for name, steps in variants.items():
             target = work / f"{name}.sc"

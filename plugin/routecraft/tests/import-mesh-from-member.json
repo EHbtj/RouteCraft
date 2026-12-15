@@ -1,0 +1,25 @@
+{
+  "entry": "import-mesh",
+  "design": "t-members.sc",
+  "params": {
+    "name": "部材から",
+    "mesh": [
+      {
+        "type": "body",
+        "name": "30角 (3)"
+      }
+    ]
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "area": 900,
+        "length": 200,
+        "removed_mesh": false
+      }
+    },
+    "model": {
+      "body_count": 4
+    }
+  }
+}

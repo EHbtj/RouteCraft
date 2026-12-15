@@ -1,7 +1,7 @@
 {
   "id": "routecraft",
   "name": "RouteCraft",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "RouteCraft試作版：STLから断面を取り込み、3Dスケッチの経路にアルミフレーム部材を作り、簡略と実断面を切り替える（検証用）",
   "min_host_version": "0.64.0",
   "capabilities": [
@@ -23,7 +23,10 @@
       "sketch.create",
       "sketch.line",
       "sketch.finish",
-      "sketch.rectangle.two_point"
+      "sketch.rectangle.two_point",
+      "model.mesh",
+      "model.body_features",
+      "timeline.delete"
     ],
     "entries": [
       {
@@ -33,6 +36,47 @@
           "type": "object",
           "properties": {},
           "additionalProperties": true
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Model"
+          }
+        ]
+      },
+      {
+        "name": "import-mesh",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "name",
+            "mesh"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "断面名",
+              "default": "30角"
+            },
+            "mesh": {
+              "type": "array",
+              "title": "挿入したSTLのメッシュ",
+              "minItems": 1,
+              "maxItems": 1,
+              "x-solidcraft-selection": {
+                "version": 1,
+                "accept": [
+                  "body"
+                ]
+              }
+            },
+            "keep_mesh": {
+              "type": "boolean",
+              "title": "取り込み後もメッシュを残す",
+              "default": false
+            }
+          }
         },
         "slots": [
           {
@@ -337,6 +381,12 @@
           "write": false
         }
       ]
+    },
+    "limits": {
+      "fuel": 2000000000,
+      "memory_mib": 64,
+      "deadline_ms": 10000,
+      "host_calls": 256
     }
   }
 }

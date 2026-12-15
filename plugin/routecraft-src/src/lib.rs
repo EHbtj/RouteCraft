@@ -33,6 +33,7 @@ impl exports::craft::plugin::entry::Guest for Plugin {
             "refresh" => refresh()?,
             "register-section" => register_section(&params)?,
             "import-section" => import_section(&params)?,
+            "import-mesh" => import_mesh(&params)?,
             "create-member" => create_member(&params)?,
             "to-simplified" => switch(&params, "simplified")?,
             "to-detailed" => switch(&params, "detailed")?,
@@ -160,7 +161,64 @@ fn import_section(p: &Value) -> Result<Value, PluginError> {
     let from_folder = p["folder"].as_str().map_or(false, |f| !f.trim().is_empty());
     let bytes = if from_folder { read_folder("folder", &file)? } else { files::read_file("section-library", &file)? };
     let sec = stl::parse(&bytes).map_err(|e| PluginError::Unsupported(format!("{file}: {e}")))?;
+    let source = json!({
+        "file": file.rsplit(['/', '\\']).next().unwrap_or(&file),
+        "fnv64": stl::fnv64(&bytes),
+        "format": sec.format
+    });
+    register_imported(&name, &sec, source, None)
+}
 
+/// 標準の「メッシュの挿入」で文書に入れたSTL（メッシュボディ）から断面を取り込む。
+/// 既定では、取り込みと同じ実行の中でそのメッシュのフィーチャーを削除する（Undo 1回で全部戻る）。
+fn import_mesh(p: &Value) -> Result<Value, PluginError> {
+    let name = text(p, "name")?;
+    let picks = p["mesh"].as_array().cloned().unwrap_or_default();
+    let body = match picks.as_slice() {
+        [one] if one["type"] == json!("body") => one["name"].as_str().unwrap_or_default().to_string(),
+        _ => return Err(invalid("mesh", "取り込むメッシュ（ボディ）を1つ選んでください")),
+    };
+    if body.is_empty() {
+        return Err(invalid("mesh", "ボディの名前がありません"));
+    }
+    let mesh = run("model.mesh", json!({ "body": body }))?;
+    let pos: Vec<[f64; 3]> = mesh["positions"]
+        .as_array()
+        .map(|a| a.iter().map(|v| [v[0].as_f64().unwrap_or(0.0), v[1].as_f64().unwrap_or(0.0), v[2].as_f64().unwrap_or(0.0)]).collect())
+        .unwrap_or_default();
+    let mut tris = Vec::new();
+    for t in mesh["triangles"].as_array().cloned().unwrap_or_default() {
+        let idx: Vec<usize> = t.as_array().map(|i| i.iter().filter_map(|x| x.as_u64().map(|x| x as usize)).collect()).unwrap_or_default();
+        if idx.len() != 3 || idx.iter().any(|&i| i >= pos.len()) {
+            return Err(failed("model.mesh", "三角形の番号が頂点の範囲を超えています"));
+        }
+        tris.push([pos[idx[0]], pos[idx[1]], pos[idx[2]]]);
+    }
+    let sec = stl::analyze(tris, "mesh").map_err(|e| PluginError::Unsupported(format!("{body}: {e}")))?;
+    let source = json!({
+        "mesh": body,
+        "fnv64": stl::fnv64(mesh["positions"].to_string().as_bytes()),
+        "format": "mesh"
+    });
+    // 削除するのは、このボディを作ったフィーチャーがメッシュの挿入（MeshFeature）のときだけ。
+    let mut remove = None;
+    if !p["keep_mesh"].as_bool().unwrap_or(false) {
+        let made = run("model.body_features", json!({ "body": body }))?;
+        if let Some(fid) = made["bodies"][0]["features"][0]["id"].as_u64() {
+            let design = run("document.inspect", json!({"timeline": "summary", "bodies": false, "measure": false}))?;
+            let is_mesh = design["timeline"]
+                .as_array()
+                .map_or(false, |t| t.iter().any(|f| f["id"].as_u64() == Some(fid) && f["type"] == json!("MeshFeature")));
+            if is_mesh {
+                remove = Some(fid);
+            }
+        }
+    }
+    register_imported(&name, &sec, source, remove)
+}
+
+/// 取り出した断面から、実断面スケッチと簡略断面スケッチを作って断面として登録する。
+fn register_imported(name: &str, sec: &stl::Section, source: Value, remove_feature: Option<u64>) -> Result<Value, PluginError> {
     let (mut doc, ro) = load()?;
     if doc["sections"].as_object().map_or(false, |s| s.values().any(|v| v["name"] == json!(name))) {
         return Err(invalid("name", format!("断面 `{name}` は登録済みです")));
@@ -192,13 +250,16 @@ fn import_section(p: &Value) -> Result<Value, PluginError> {
         "name": name,
         "simplified": {"sketch": simplified},
         "detailed": {"sketch": detailed},
-        "source": {"file": file.rsplit(['/', '\\']).next().unwrap_or(&file), "fnv64": stl::fnv64(&bytes), "format": sec.format},
+        "source": source,
         "size": [r2(sec.width), r2(sec.height)],
         "offset": sec.offset,
         "axis": sec.axis,
         "area": {"loops": r4(sec.area_loops), "volume_over_length": r4(sec.area_volume), "note": "近似形状（折れ線）の値"},
         "loops": sec.loops
     });
+    if let Some(fid) = remove_feature {
+        run("timeline.delete", json!({ "feature": fid }))?;
+    }
     save(&doc, ro)?;
     let states = reconcile(&doc)?;
     let moved = if sec.offset == [0.0, 0.0] { String::new() } else { format!("、原点へ {:+.2}, {:+.2} mm 移動", sec.offset[0], sec.offset[1]) };
@@ -215,7 +276,8 @@ fn import_section(p: &Value) -> Result<Value, PluginError> {
         "offset": sec.offset,
         "area": r4(sec.area_loops),
         "area_volume": r4(sec.area_volume),
-        "sketches": {"detailed": detailed, "simplified": simplified}
+        "sketches": {"detailed": detailed, "simplified": simplified},
+        "removed_mesh": remove_feature.is_some()
     }))
 }
 
@@ -383,7 +445,7 @@ fn show(doc: &Value, states: &Map<String, Value>, message: &str) -> Result<(), P
                     _ => "—".into(),
                 },
             ));
-            cells.push(cell("source", sec["source"]["file"].as_str().unwrap_or("手描き").into()));
+            cells.push(cell("source", sec["source"]["file"].as_str().or(sec["source"]["mesh"].as_str()).unwrap_or("手描き").into()));
         }
     }
     ui::clear_data(PANEL)?;
