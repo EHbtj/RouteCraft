@@ -1,0 +1,21 @@
+{
+  "entry": "import-section",
+  "design": "t-base.sc",
+  "grants": {
+    "folders": [
+      {
+        "name": "section-library",
+        "read": true,
+        "write": false,
+        "from": "stl"
+      }
+    ]
+  },
+  "params": {
+    "name": "角パイプ",
+    "file": "none.stl"
+  },
+  "expect": {
+    "error": "any"
+  }
+}

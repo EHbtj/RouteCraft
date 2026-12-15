@@ -6,11 +6,15 @@
 //! - 1つでも失敗したら、その実行の変更がすべて取り消されるか
 //! - 保存して開き直した後も、文書内データとフィーチャーの対応が保たれるか
 //!
-//! STL取り込み、部材表、トリムの付け替えは試作の対象外。
+//! - STLから断面スケッチを作れるか（利用者が選んだフォルダを、その回だけ読む）
+//!
+//! 部材表、トリムの付け替えは試作の対象外。
 
-wit_bindgen::generate!({ path: "wit", world: "panel-plugin" });
+wit_bindgen::generate!({ path: "wit", world: "routecraft" });
 
-use craft::plugin::commands;
+mod stl;
+
+use craft::plugin::{commands, files, folders};
 use craft::plugin::types::{CommandFailure, Datum, FieldFailure, PluginError, Value as Cell};
 use craft::plugin::ui::{
     self, ButtonSpec, Column, Declarations, DockZone, Field, FieldKind, FormSpec, Layout, Node, PanelSpec, SelectionMode, TableSpec, UiEvent, Widget,
@@ -28,6 +32,7 @@ impl exports::craft::plugin::entry::Guest for Plugin {
         let reply = match entry.as_str() {
             "refresh" => refresh()?,
             "register-section" => register_section(&params)?,
+            "import-section" => import_section(&params)?,
             "create-member" => create_member(&params)?,
             "to-simplified" => switch(&params, "simplified")?,
             "to-detailed" => switch(&params, "detailed")?,
@@ -142,6 +147,101 @@ fn register_section(p: &Value) -> Result<Value, PluginError> {
     let states = reconcile(&doc)?;
     show(&doc, &states, &format!("断面 {name} を登録しました"))?;
     Ok(json!({ "section": id }))
+}
+
+/// STLを読み、実断面スケッチと簡略断面（外形の四角形）スケッチを作って断面として登録する。
+/// `folder` を選んだときはそのフォルダを、空のときはインストール時に承認した断面ライブラリを読む。
+fn import_section(p: &Value) -> Result<Value, PluginError> {
+    let name = text(p, "name")?;
+    let file = text(p, "file")?;
+    if file.contains("..") || file.starts_with('/') || file.starts_with('\\') || file.contains(':') {
+        return Err(invalid("file", "フォルダからの相対パスで指定してください"));
+    }
+    let from_folder = p["folder"].as_str().map_or(false, |f| !f.trim().is_empty());
+    let bytes = if from_folder { read_folder("folder", &file)? } else { files::read_file("section-library", &file)? };
+    let sec = stl::parse(&bytes).map_err(|e| PluginError::Unsupported(format!("{file}: {e}")))?;
+
+    let (mut doc, ro) = load()?;
+    if doc["sections"].as_object().map_or(false, |s| s.values().any(|v| v["name"] == json!(name))) {
+        return Err(invalid("name", format!("断面 `{name}` は登録済みです")));
+    }
+    let detailed_name = format!("RC-{name}-D");
+    let simplified_name = format!("RC-{name}-S");
+    let design = run("document.inspect", json!({"timeline": "summary", "bodies": false, "measure": false}))?;
+    let taken = |n: &str| design["timeline"].as_array().map_or(false, |t| t.iter().any(|f| f["name"] == json!(n)));
+    if taken(&detailed_name) || taken(&simplified_name) {
+        return Err(invalid("name", format!("スケッチ `{detailed_name}` か `{simplified_name}` が既にあります")));
+    }
+
+    let detailed = run("sketch.create", json!({"plane": "XY", "name": detailed_name}))?["sketch"]
+        .as_u64()
+        .ok_or_else(|| failed("sketch.create", "スケッチ番号が返りませんでした"))?;
+    for lp in &sec.loops {
+        run("sketch.line", json!({"points": lp, "closed": true, "connect": false}))?;
+    }
+    run("sketch.finish", json!({}))?;
+    let (hw, hh) = (sec.width / 2.0, sec.height / 2.0);
+    let simplified = run("sketch.create", json!({"plane": "XY", "name": simplified_name}))?["sketch"]
+        .as_u64()
+        .ok_or_else(|| failed("sketch.create", "スケッチ番号が返りませんでした"))?;
+    run("sketch.rectangle.two_point", json!({"p0": [-hw, -hh], "p1": [hw, hh]}))?;
+    run("sketch.finish", json!({}))?;
+
+    let id = next_id(&mut doc, "section", "s");
+    doc["sections"][&id] = json!({
+        "name": name,
+        "simplified": {"sketch": simplified},
+        "detailed": {"sketch": detailed},
+        "source": {"file": file.rsplit(['/', '\\']).next().unwrap_or(&file), "fnv64": stl::fnv64(&bytes), "format": sec.format},
+        "size": [r2(sec.width), r2(sec.height)],
+        "offset": sec.offset,
+        "axis": sec.axis,
+        "area": {"loops": r4(sec.area_loops), "volume_over_length": r4(sec.area_volume), "note": "近似形状（折れ線）の値"},
+        "loops": sec.loops
+    });
+    save(&doc, ro)?;
+    let states = reconcile(&doc)?;
+    let moved = if sec.offset == [0.0, 0.0] { String::new() } else { format!("、原点へ {:+.2}, {:+.2} mm 移動", sec.offset[0], sec.offset[1]) };
+    show(&doc, &states, &format!("断面 {name} を取り込みました（輪郭{}本、{:.2} mm²{moved}）", sec.loops.len(), sec.area_loops))?;
+    Ok(json!({
+        "section": id,
+        "loops": sec.loops.len(),
+        "vertices": [sec.vertices_before, sec.vertices_after],
+        "triangles": sec.triangles,
+        "format": sec.format,
+        "axis": sec.axis,
+        "length": r4(sec.length),
+        "size": [r2(sec.width), r2(sec.height)],
+        "offset": sec.offset,
+        "area": r4(sec.area_loops),
+        "area_volume": r4(sec.area_volume),
+        "sketches": {"detailed": detailed, "simplified": simplified}
+    }))
+}
+
+/// 利用者がその回だけ許可したフォルダから、ファイルを1 MiBずつ読む。
+fn read_folder(grant: &str, path: &str) -> Result<Vec<u8>, PluginError> {
+    let resolved = folders::resolve(grant, path)?.ok_or_else(|| invalid("file", format!("`{path}` が見つかりません")))?;
+    let size = folders::size(grant, &resolved)?.ok_or_else(|| invalid("file", format!("`{path}` はファイルではありません")))?;
+    if size > 64 * 1024 * 1024 {
+        return Err(invalid("file", "64 MiBを超えるSTLは取り込めません"));
+    }
+    let mut out = Vec::with_capacity(size as usize);
+    while (out.len() as u64) < size {
+        let chunk = folders::read(grant, &resolved, out.len() as u64, 1 << 20)?;
+        if chunk.is_empty() {
+            break;
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
+}
+
+fn r2(x: f64) -> f64 {
+    (x * 100.0).round() / 100.0
+}
+fn r4(x: f64) -> f64 {
+    (x * 1e4).round() / 1e4
 }
 
 fn create_member(p: &Value) -> Result<Value, PluginError> {
@@ -263,6 +363,29 @@ fn show(doc: &Value, states: &Map<String, Value>, message: &str) -> Result<(), P
             cells.push(cell("status", states.get(gid).and_then(Value::as_str).unwrap_or("").into()));
         }
     }
+    if let Some(sections) = doc["sections"].as_object() {
+        for (row, (sid, sec)) in sections.iter().enumerate() {
+            let cell = |key: &str, v: String| Datum { path: format!("/sections/{row}/{key}"), value: Cell::Text(v) };
+            cells.push(cell("id", sid.clone()));
+            cells.push(cell("name", sec["name"].as_str().unwrap_or_default().into()));
+            cells.push(cell(
+                "size",
+                match (sec["size"][0].as_f64(), sec["size"][1].as_f64()) {
+                    (Some(w), Some(h)) => format!("{w:.1}×{h:.1}"),
+                    _ => "—".into(),
+                },
+            ));
+            cells.push(cell("area", sec["area"]["loops"].as_f64().map_or("—".into(), |a| format!("{a:.2}"))));
+            cells.push(cell(
+                "offset",
+                match (sec["offset"][0].as_f64(), sec["offset"][1].as_f64()) {
+                    (Some(x), Some(y)) => format!("{x:+.2}, {y:+.2}"),
+                    _ => "—".into(),
+                },
+            ));
+            cells.push(cell("source", sec["source"]["file"].as_str().unwrap_or("手描き").into()));
+        }
+    }
     ui::clear_data(PANEL)?;
     ui::set_data(PANEL, &cells)?;
     ui::show_panel(PANEL, true)
@@ -289,7 +412,7 @@ impl exports::craft::plugin::ui_provider::Guest for Plugin {
             on_edit: None,
         };
         let nodes = vec![
-            Node { widget: Widget::Group(vec![1, 2, 3]) },
+            Node { widget: Widget::Group(vec![1, 2, 3, 4]) },
             Node {
                 widget: Widget::Toolbar(vec![
                     button("照合", "refresh"),
@@ -304,6 +427,22 @@ impl exports::craft::plugin::ui_provider::Guest for Plugin {
                 }),
             },
             Node { widget: Widget::Table(table) },
+            Node {
+                widget: Widget::Table(TableSpec {
+                    bind: "/sections".into(),
+                    row_id: "id".into(),
+                    columns: vec![
+                        column("name", "断面"),
+                        column("size", "外形"),
+                        column("area", "断面積(mm²)"),
+                        column("offset", "原点への移動"),
+                        column("source", "取込元"),
+                    ],
+                    select: SelectionMode::None,
+                    on_select: None,
+                    on_edit: None,
+                }),
+            },
         ];
         let panel = PanelSpec {
             id: PANEL.into(),

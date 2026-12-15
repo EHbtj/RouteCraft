@@ -1,10 +1,15 @@
 {
   "id": "routecraft",
   "name": "RouteCraft",
-  "version": "0.0.1",
-  "description": "RouteCraft試作版：3Dスケッチの経路からアルミフレーム部材を作り、簡略と実断面を切り替える（検証用）",
+  "version": "0.0.2",
+  "description": "RouteCraft試作版：STLから断面を取り込み、3Dスケッチの経路にアルミフレーム部材を作り、簡略と実断面を切り替える（検証用）",
   "min_host_version": "0.64.0",
-  "capabilities": ["commands@0.2", "storage@0.1", "ui@0.1"],
+  "capabilities": [
+    "commands@0.2",
+    "storage@0.1",
+    "ui@0.1",
+    "folders@0.1"
+  ],
   "runtime": {
     "module": "routecraft.wasm",
     "data_format": 1,
@@ -14,87 +19,324 @@
       "document.inspect",
       "timeline.inspect",
       "timeline.edit",
-      "frame.member"
+      "frame.member",
+      "sketch.create",
+      "sketch.line",
+      "sketch.finish",
+      "sketch.rectangle.two_point"
     ],
     "entries": [
       {
         "name": "refresh",
         "effect": "read",
-        "input_schema": {"type": "object", "properties": {}, "additionalProperties": true},
-        "slots": [{"kind": "ribbon", "name": "Model"}]
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": true
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Model"
+          }
+        ]
+      },
+      {
+        "name": "import-section",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "required": [
+            "name",
+            "file"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "title": "断面名",
+              "default": "30角"
+            },
+            "folder": {
+              "type": "string",
+              "title": "STLのフォルダ（空欄なら断面ライブラリ）",
+              "format": "directory",
+              "x-solidcraft-grant": "read"
+            },
+            "file": {
+              "type": "string",
+              "title": "STLファイル名（フォルダからの相対パス）"
+            }
+          }
+        },
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Model"
+          }
+        ]
       },
       {
         "name": "register-section",
         "effect": "edit",
         "input_schema": {
           "type": "object",
-          "required": ["name", "simplified_sketch", "detailed_sketch"],
+          "required": [
+            "name",
+            "simplified_sketch",
+            "detailed_sketch"
+          ],
           "properties": {
-            "name": {"type": "string", "title": "断面名", "default": "30角"},
-            "simplified_sketch": {"type": "string", "title": "簡略断面のスケッチ名", "default": "RC-Sec-S"},
-            "detailed_sketch": {"type": "string", "title": "実断面のスケッチ名", "default": "RC-Sec-D"}
+            "name": {
+              "type": "string",
+              "title": "断面名",
+              "default": "30角"
+            },
+            "simplified_sketch": {
+              "type": "string",
+              "title": "簡略断面のスケッチ名",
+              "default": "RC-Sec-S"
+            },
+            "detailed_sketch": {
+              "type": "string",
+              "title": "実断面のスケッチ名",
+              "default": "RC-Sec-D"
+            }
           }
         },
-        "slots": [{"kind": "ribbon", "name": "Model"}]
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Model"
+          }
+        ]
       },
       {
         "name": "create-member",
         "effect": "edit",
         "input_schema": {
           "type": "object",
-          "required": ["section", "path_sketch", "lines"],
+          "required": [
+            "section",
+            "path_sketch",
+            "lines"
+          ],
           "properties": {
-            "section": {"type": "string", "title": "断面名", "default": "30角"},
-            "path_sketch": {"type": "string", "title": "経路の3Dスケッチ名", "default": "Path"},
-            "lines": {"type": "string", "title": "経路の線（カンマ区切り）", "default": "w1"},
-            "corner": {"type": "string", "title": "接合", "enum": ["none", "mitre"], "default": "none"},
-            "representation": {"type": "string", "title": "表現", "enum": ["simplified", "detailed"], "default": "simplified"}
+            "section": {
+              "type": "string",
+              "title": "断面名",
+              "default": "30角"
+            },
+            "path_sketch": {
+              "type": "string",
+              "title": "経路の3Dスケッチ名",
+              "default": "Path"
+            },
+            "lines": {
+              "type": "string",
+              "title": "経路の線（カンマ区切り）",
+              "default": "w1"
+            },
+            "corner": {
+              "type": "string",
+              "title": "接合",
+              "enum": [
+                "none",
+                "mitre"
+              ],
+              "default": "none"
+            },
+            "representation": {
+              "type": "string",
+              "title": "表現",
+              "enum": [
+                "simplified",
+                "detailed"
+              ],
+              "default": "simplified"
+            }
           }
         },
-        "slots": [{"kind": "ribbon", "name": "Model"}]
+        "slots": [
+          {
+            "kind": "ribbon",
+            "name": "Model"
+          }
+        ]
       },
       {
         "name": "to-simplified",
         "effect": "edit",
-        "input_schema": {"type": "object", "properties": {}, "additionalProperties": true}
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": true
+        }
       },
       {
         "name": "to-detailed",
         "effect": "edit",
-        "input_schema": {"type": "object", "properties": {}, "additionalProperties": true}
+        "input_schema": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": true
+        }
       }
     ],
     "ui": {
       "ui_version": 1,
-      "panels": [{
-        "id": "routecraft",
-        "title": "RouteCraft",
-        "zones": ["right", "bottom"],
-        "layout": {"root": 0, "nodes": [
-          {"widget": {"group": [1, 2, 3]}},
-          {"widget": {"toolbar": [
-            {"label": "照合", "icon": null, "entry": "refresh"},
-            {"label": "簡略へ", "icon": null, "entry": "to-simplified"},
-            {"label": "実断面へ", "icon": null, "entry": "to-detailed"}
-          ]}},
-          {"widget": {"form": {"bind": "/info", "fields": [
-            {"key": "status", "label": "結果", "kind": "text", "choices": [], "on_change": null}
-          ]}}},
-          {"widget": {"table": {
-            "bind": "/groups", "row_id": "id",
-            "columns": [
-              {"key": "feature", "label": "部材", "unit": null},
-              {"key": "section", "label": "断面", "unit": null},
-              {"key": "representation", "label": "表現", "unit": null},
-              {"key": "joint", "label": "接合", "unit": null},
-              {"key": "lines", "label": "経路の線", "unit": null},
-              {"key": "status", "label": "状態", "unit": null}
-            ],
-            "select": "multi", "on_select": null, "on_edit": null
-          }}}
-        ]}
-      }],
+      "panels": [
+        {
+          "id": "routecraft",
+          "title": "RouteCraft",
+          "zones": [
+            "right",
+            "bottom"
+          ],
+          "layout": {
+            "root": 0,
+            "nodes": [
+              {
+                "widget": {
+                  "group": [
+                    1,
+                    2,
+                    3,
+                    4
+                  ]
+                }
+              },
+              {
+                "widget": {
+                  "toolbar": [
+                    {
+                      "label": "照合",
+                      "icon": null,
+                      "entry": "refresh"
+                    },
+                    {
+                      "label": "簡略へ",
+                      "icon": null,
+                      "entry": "to-simplified"
+                    },
+                    {
+                      "label": "実断面へ",
+                      "icon": null,
+                      "entry": "to-detailed"
+                    }
+                  ]
+                }
+              },
+              {
+                "widget": {
+                  "form": {
+                    "bind": "/info",
+                    "fields": [
+                      {
+                        "key": "status",
+                        "label": "結果",
+                        "kind": "text",
+                        "choices": [],
+                        "on_change": null
+                      }
+                    ]
+                  }
+                }
+              },
+              {
+                "widget": {
+                  "table": {
+                    "bind": "/groups",
+                    "row_id": "id",
+                    "columns": [
+                      {
+                        "key": "feature",
+                        "label": "部材",
+                        "unit": null
+                      },
+                      {
+                        "key": "section",
+                        "label": "断面",
+                        "unit": null
+                      },
+                      {
+                        "key": "representation",
+                        "label": "表現",
+                        "unit": null
+                      },
+                      {
+                        "key": "joint",
+                        "label": "接合",
+                        "unit": null
+                      },
+                      {
+                        "key": "lines",
+                        "label": "経路の線",
+                        "unit": null
+                      },
+                      {
+                        "key": "status",
+                        "label": "状態",
+                        "unit": null
+                      }
+                    ],
+                    "select": "multi",
+                    "on_select": null,
+                    "on_edit": null
+                  }
+                }
+              },
+              {
+                "widget": {
+                  "table": {
+                    "bind": "/sections",
+                    "row_id": "id",
+                    "columns": [
+                      {
+                        "key": "name",
+                        "label": "断面",
+                        "unit": null
+                      },
+                      {
+                        "key": "size",
+                        "label": "外形",
+                        "unit": null
+                      },
+                      {
+                        "key": "area",
+                        "label": "断面積(mm²)",
+                        "unit": null
+                      },
+                      {
+                        "key": "offset",
+                        "label": "原点への移動",
+                        "unit": null
+                      },
+                      {
+                        "key": "source",
+                        "label": "取込元",
+                        "unit": null
+                      }
+                    ],
+                    "select": "none",
+                    "on_select": null,
+                    "on_edit": null
+                  }
+                }
+              }
+            ]
+          }
+        }
+      ],
       "workspaces": []
+    },
+    "permissions": {
+      "files": [
+        {
+          "name": "section-library",
+          "read": true,
+          "write": false
+        }
+      ]
     }
   }
 }

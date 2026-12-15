@@ -1,0 +1,9 @@
+package craft:plugin@0.2.0;
+
+// RouteCraft 用に組み合わせたワールド：パネル（panel-plugin）に、利用者が選んだフォルダの
+// 読み込み（folders、capability folders@0.1）を加える。plugin.wit は SolidCraft v0.64.0 の
+// ものをそのまま使い、このファイルだけを RouteCraft 側で持つ。
+world routecraft {
+    include panel-plugin;
+    import folders;
+}

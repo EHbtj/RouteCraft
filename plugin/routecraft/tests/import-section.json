@@ -1,0 +1,42 @@
+{
+  "entry": "import-section",
+  "design": "t-base.sc",
+  "grants": {
+    "folders": [
+      {
+        "name": "section-library",
+        "read": true,
+        "write": false,
+        "from": "stl"
+      }
+    ]
+  },
+  "params": {
+    "name": "角パイプ",
+    "file": "ring.stl"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "section": "s1",
+        "loops": 2,
+        "vertices": [
+          16,
+          8
+        ],
+        "format": "binary",
+        "axis": "Z",
+        "length": 50,
+        "size": [
+          30,
+          30
+        ],
+        "offset": [
+          0,
+          0
+        ],
+        "area": 800
+      }
+    }
+  }
+}

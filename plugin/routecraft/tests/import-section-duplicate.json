@@ -1,0 +1,22 @@
+{
+  "entry": "import-section",
+  "design": "t-section.sc",
+  "grants": {
+    "folders": [
+      {
+        "name": "section-library",
+        "read": true,
+        "write": false,
+        "from": "stl"
+      }
+    ]
+  },
+  "params": {
+    "name": "30角",
+    "file": "ring.stl"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "登録済み"
+  }
+}
