@@ -1,0 +1,100 @@
+{
+  "id": "routecraft",
+  "name": "RouteCraft",
+  "version": "0.0.1",
+  "description": "RouteCraft試作版：3Dスケッチの経路からアルミフレーム部材を作り、簡略と実断面を切り替える（検証用）",
+  "min_host_version": "0.64.0",
+  "capabilities": ["commands@0.2", "storage@0.1", "ui@0.1"],
+  "runtime": {
+    "module": "routecraft.wasm",
+    "data_format": 1,
+    "commands": [
+      "storage.get",
+      "storage.set",
+      "document.inspect",
+      "timeline.inspect",
+      "timeline.edit",
+      "frame.member"
+    ],
+    "entries": [
+      {
+        "name": "refresh",
+        "effect": "read",
+        "input_schema": {"type": "object", "properties": {}, "additionalProperties": true},
+        "slots": [{"kind": "ribbon", "name": "Model"}]
+      },
+      {
+        "name": "register-section",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "required": ["name", "simplified_sketch", "detailed_sketch"],
+          "properties": {
+            "name": {"type": "string", "title": "断面名", "default": "30角"},
+            "simplified_sketch": {"type": "string", "title": "簡略断面のスケッチ名", "default": "RC-Sec-S"},
+            "detailed_sketch": {"type": "string", "title": "実断面のスケッチ名", "default": "RC-Sec-D"}
+          }
+        },
+        "slots": [{"kind": "ribbon", "name": "Model"}]
+      },
+      {
+        "name": "create-member",
+        "effect": "edit",
+        "input_schema": {
+          "type": "object",
+          "required": ["section", "path_sketch", "lines"],
+          "properties": {
+            "section": {"type": "string", "title": "断面名", "default": "30角"},
+            "path_sketch": {"type": "string", "title": "経路の3Dスケッチ名", "default": "Path"},
+            "lines": {"type": "string", "title": "経路の線（カンマ区切り）", "default": "w1"},
+            "corner": {"type": "string", "title": "接合", "enum": ["none", "mitre"], "default": "none"},
+            "representation": {"type": "string", "title": "表現", "enum": ["simplified", "detailed"], "default": "simplified"}
+          }
+        },
+        "slots": [{"kind": "ribbon", "name": "Model"}]
+      },
+      {
+        "name": "to-simplified",
+        "effect": "edit",
+        "input_schema": {"type": "object", "properties": {}, "additionalProperties": true}
+      },
+      {
+        "name": "to-detailed",
+        "effect": "edit",
+        "input_schema": {"type": "object", "properties": {}, "additionalProperties": true}
+      }
+    ],
+    "ui": {
+      "ui_version": 1,
+      "panels": [{
+        "id": "routecraft",
+        "title": "RouteCraft",
+        "zones": ["right", "bottom"],
+        "layout": {"root": 0, "nodes": [
+          {"widget": {"group": [1, 2, 3]}},
+          {"widget": {"toolbar": [
+            {"label": "照合", "icon": null, "entry": "refresh"},
+            {"label": "簡略へ", "icon": null, "entry": "to-simplified"},
+            {"label": "実断面へ", "icon": null, "entry": "to-detailed"}
+          ]}},
+          {"widget": {"form": {"bind": "/info", "fields": [
+            {"key": "status", "label": "結果", "kind": "text", "choices": [], "on_change": null}
+          ]}}},
+          {"widget": {"table": {
+            "bind": "/groups", "row_id": "id",
+            "columns": [
+              {"key": "feature", "label": "部材", "unit": null},
+              {"key": "section", "label": "断面", "unit": null},
+              {"key": "representation", "label": "表現", "unit": null},
+              {"key": "joint", "label": "接合", "unit": null},
+              {"key": "lines", "label": "経路の線", "unit": null},
+              {"key": "status", "label": "状態", "unit": null}
+            ],
+            "select": "multi", "on_select": null, "on_edit": null
+          }}}
+        ]}
+      }],
+      "workspaces": []
+    }
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "entry": "register-section",
+  "design": "t-base.sc",
+  "params": {
+    "name": "30角",
+    "simplified_sketch": "RC-Sec-S",
+    "detailed_sketch": "RC-Sec-D"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "section": "s1"
+      }
+    }
+  }
+}

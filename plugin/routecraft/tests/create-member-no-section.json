@@ -1,0 +1,13 @@
+{
+  "entry": "create-member",
+  "design": "t-base.sc",
+  "params": {
+    "section": "30角",
+    "path_sketch": "Path",
+    "lines": "w1"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "登録されていません"
+  }
+}

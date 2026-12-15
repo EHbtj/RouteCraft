@@ -1,0 +1,4 @@
+plugin/routecraft-src/target/
+plugin/routecraft/routecraft.wasm
+plugin/dist/
+__pycache__/

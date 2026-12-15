@@ -1,0 +1,16 @@
+{
+  "entry": "to-detailed",
+  "design": "t-deleted.sc",
+  "params": {
+    "row": "g1"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "changed": [
+          "g1"
+        ]
+      }
+    }
+  }
+}

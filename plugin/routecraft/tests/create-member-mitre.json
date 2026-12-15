@@ -1,0 +1,27 @@
+{
+  "entry": "create-member",
+  "design": "t-section.sc",
+  "params": {
+    "section": "30角",
+    "path_sketch": "Path",
+    "lines": "w1,w2",
+    "corner": "mitre"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "group": "g1",
+        "bodies": [
+          "30角",
+          "30角 (2)"
+        ]
+      }
+    },
+    "model": {
+      "body_count": 2,
+      "total": {
+        "volume_mm3": 315000
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "entry": "to-detailed",
+  "design": "t-mismatch.sc",
+  "expect": {
+    "error": "unsupported",
+    "message": "何も変更していません"
+  }
+}

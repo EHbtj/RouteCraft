@@ -1,0 +1,24 @@
+{
+  "entry": "create-member",
+  "design": "t-section.sc",
+  "params": {
+    "section": "30角",
+    "path_sketch": "Path",
+    "lines": "w3",
+    "representation": "detailed"
+  },
+  "expect": {
+    "reply": {
+      "result": {
+        "group": "g1"
+      }
+    },
+    "model": {
+      "body_count": 1,
+      "total": {
+        "volume_mm3": 172303.097998705
+      }
+    },
+    "tolerance": 0.0001
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "entry": "register-section",
+  "design": "t-section.sc",
+  "params": {
+    "name": "30角",
+    "simplified_sketch": "RC-Sec-S",
+    "detailed_sketch": "RC-Sec-D"
+  },
+  "expect": {
+    "error": "invalid_input",
+    "message": "登録済み"
+  }
+}

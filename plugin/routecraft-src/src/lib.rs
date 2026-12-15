@@ -1,0 +1,371 @@
+//! RouteCraft 試作版（検証用）。
+//!
+//! 確かめること：
+//! - 部材の作成と文書内データの更新が、1回の実行（1回のUndo）にまとまるか
+//! - 断面切替（簡略⇄実断面）が、留め切りの形と部材名を保ったまま行えるか
+//! - 1つでも失敗したら、その実行の変更がすべて取り消されるか
+//! - 保存して開き直した後も、文書内データとフィーチャーの対応が保たれるか
+//!
+//! STL取り込み、部材表、トリムの付け替えは試作の対象外。
+
+wit_bindgen::generate!({ path: "wit", world: "panel-plugin" });
+
+use craft::plugin::commands;
+use craft::plugin::types::{CommandFailure, Datum, FieldFailure, PluginError, Value as Cell};
+use craft::plugin::ui::{
+    self, ButtonSpec, Column, Declarations, DockZone, Field, FieldKind, FormSpec, Layout, Node, PanelSpec, SelectionMode, TableSpec, UiEvent, Widget,
+};
+use serde_json::{json, Map, Value};
+
+const PANEL: &str = "routecraft";
+const SCHEMA: u64 = 1;
+
+struct Plugin;
+
+impl exports::craft::plugin::entry::Guest for Plugin {
+    fn execute(entry: String, params: String) -> Result<String, PluginError> {
+        let params: Value = serde_json::from_str(&params).map_err(|e| invalid("params", e))?;
+        let reply = match entry.as_str() {
+            "refresh" => refresh()?,
+            "register-section" => register_section(&params)?,
+            "create-member" => create_member(&params)?,
+            "to-simplified" => switch(&params, "simplified")?,
+            "to-detailed" => switch(&params, "detailed")?,
+            _ => return Err(invalid("entry", format!("no entry `{entry}`"))),
+        };
+        Ok(reply.to_string())
+    }
+}
+
+// ---------------------------------------------------------------- 文書内データ
+
+/// 文書内データを読む。新しい版のRouteCraftが書いたデータは読むだけにする。
+fn load() -> Result<(Value, bool), PluginError> {
+    let reply = run("storage.get", json!({}))?;
+    let read_only = reply["read_only"].as_bool().unwrap_or(false);
+    let mut doc = reply["document"].clone();
+    if !doc.is_object() {
+        doc = json!({
+            "schema": SCHEMA,
+            "sections": {},
+            "groups": {},
+            "next_ids": {"section": 1, "group": 1}
+        });
+    }
+    Ok((doc, read_only))
+}
+
+fn save(doc: &Value, read_only: bool) -> Result<(), PluginError> {
+    if read_only {
+        return Err(PluginError::Unsupported(
+            "この文書のRouteCraftデータは新しい版で保存されています。この版では読むだけです".into(),
+        ));
+    }
+    run("storage.set", json!({ "document": doc }))?;
+    Ok(())
+}
+
+fn next_id(doc: &mut Value, kind: &str, prefix: &str) -> String {
+    let n = doc["next_ids"][kind].as_u64().unwrap_or(1);
+    doc["next_ids"][kind] = json!(n + 1);
+    format!("{prefix}{n}")
+}
+
+// ---------------------------------------------------------------- 照合
+
+/// 部材グループの状態。`ok` 以外は断面切替の対象にできない。
+fn reconcile(doc: &Value) -> Result<Map<String, Value>, PluginError> {
+    let design = run("document.inspect", json!({"timeline": "summary", "bodies": false, "measure": false}))?;
+    let features: Vec<Value> = design["timeline"].as_array().cloned().unwrap_or_default();
+    let mut out = Map::new();
+    let groups = doc["groups"].as_object().cloned().unwrap_or_default();
+    for (gid, g) in groups {
+        let fid = g["feature"].as_u64().unwrap_or(u64::MAX);
+        let found = features.iter().find(|f| f["id"].as_u64() == Some(fid));
+        let status = match found {
+            None => "参照切れ".to_string(),
+            Some(f) if !matches!(f["type"].as_str(), Some("FrameMemberFeature" | "frame_member")) => "参照切れ".to_string(),
+            Some(f) if f["error"].as_str().map_or(false, |e| !e.is_empty()) || f["error"].is_object() => {
+                "形状エラー".to_string()
+            }
+            Some(_) => {
+                let info = run("timeline.inspect", json!({ "feature": fid }))?;
+                let def = &info["definition"];
+                let expected = section_sketch(doc, &g)?;
+                if def["profile"]["sketch"].as_u64() != Some(expected) {
+                    "状態不一致".to_string()
+                } else if def["lines"] != g["lines"] {
+                    "経路変更".to_string()
+                } else {
+                    "正常".to_string()
+                }
+            }
+        };
+        out.insert(gid, json!(status));
+    }
+    Ok(out)
+}
+
+/// グループの今の表現（簡略・実断面）で使う断面スケッチのフィーチャー番号。
+fn section_sketch(doc: &Value, g: &Value) -> Result<u64, PluginError> {
+    let sid = g["section"].as_str().unwrap_or_default();
+    let rep = g["representation"].as_str().unwrap_or("simplified");
+    doc["sections"][sid][rep]["sketch"]
+        .as_u64()
+        .ok_or_else(|| invalid("section", format!("断面 `{sid}` に {rep} のスケッチがありません")))
+}
+
+// ---------------------------------------------------------------- 操作
+
+fn refresh() -> Result<Value, PluginError> {
+    let (doc, read_only) = load()?;
+    let states = reconcile(&doc)?;
+    show(&doc, &states, if read_only { "読むだけ（新しい版のデータ）" } else { "照合しました" })?;
+    Ok(json!({ "groups": states }))
+}
+
+fn register_section(p: &Value) -> Result<Value, PluginError> {
+    let name = text(p, "name")?;
+    let simple = sketch_id(&text(p, "simplified_sketch")?)?;
+    let detail = sketch_id(&text(p, "detailed_sketch")?)?;
+    let (mut doc, ro) = load()?;
+    if doc["sections"].as_object().map_or(false, |s| s.values().any(|v| v["name"] == json!(name))) {
+        return Err(invalid("name", format!("断面 `{name}` は登録済みです")));
+    }
+    let id = next_id(&mut doc, "section", "s");
+    doc["sections"][&id] = json!({
+        "name": name,
+        "simplified": {"sketch": simple},
+        "detailed": {"sketch": detail}
+    });
+    save(&doc, ro)?;
+    let states = reconcile(&doc)?;
+    show(&doc, &states, &format!("断面 {name} を登録しました"))?;
+    Ok(json!({ "section": id }))
+}
+
+fn create_member(p: &Value) -> Result<Value, PluginError> {
+    let (mut doc, ro) = load()?;
+    let section = find_section(&doc, &text(p, "section")?)?;
+    let path = text(p, "path_sketch")?;
+    let lines: Vec<String> =
+        text(p, "lines")?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+    if lines.is_empty() {
+        return Err(invalid("lines", "経路の線を1本以上指定してください（例: w1,w2）"));
+    }
+    let corner = p["corner"].as_str().unwrap_or("none");
+    if !matches!(corner, "none" | "mitre") {
+        return Err(invalid("corner", "none か mitre を指定してください"));
+    }
+    let rep = p["representation"].as_str().unwrap_or("simplified");
+    if !matches!(rep, "simplified" | "detailed") {
+        return Err(invalid("representation", "simplified か detailed を指定してください"));
+    }
+    let profile = doc["sections"][&section][rep]["sketch"].as_u64().ok_or_else(|| invalid("section", "断面スケッチが未登録です"))?;
+    let gid = next_id(&mut doc, "group", "g");
+    let body_name = doc["sections"][&section]["name"].as_str().unwrap_or("RouteCraft").to_string();
+    let feature_name = format!("RC-{gid}");
+    let made = run(
+        "frame.member",
+        json!({
+            "sketch": path,
+            "lines": lines,
+            "profile_sketch": profile,
+            "corner": corner,
+            "name": feature_name,
+            "body_name": body_name
+        }),
+    )?;
+    let fid = made["feature"].as_u64().ok_or_else(|| failed("frame.member", "フィーチャー番号が返りませんでした"))?;
+    if let Some(e) = made["error"].as_str() {
+        return Err(failed("frame.member", e));
+    }
+    doc["groups"][&gid] = json!({
+        "feature": fid,
+        "feature_name": feature_name,
+        "path_sketch": path,
+        "lines": lines,
+        "corner": corner,
+        "section": section,
+        "representation": rep,
+        "bodies": made["created_bodies"].clone()
+    });
+    save(&doc, ro)?;
+    let states = reconcile(&doc)?;
+    show(&doc, &states, &format!("{feature_name} を作成しました"))?;
+    Ok(json!({ "group": gid, "feature": fid, "bodies": made["created_bodies"].clone() }))
+}
+
+/// 断面切替。`row` に選択したグループ（カンマ区切り）、なければ文書全体。
+/// 1つでも切り替えられないグループがあれば、何も変えずに中止する。
+fn switch(p: &Value, target: &str) -> Result<Value, PluginError> {
+    let (mut doc, ro) = load()?;
+    let states = reconcile(&doc)?;
+    let all: Vec<String> = doc["groups"].as_object().map(|g| g.keys().cloned().collect()).unwrap_or_default();
+    let chosen: Vec<String> = match p["row"].as_str().filter(|r| !r.is_empty()) {
+        Some(rows) => rows.split(',').map(|s| s.trim().to_string()).collect(),
+        None => all.clone(),
+    };
+    if chosen.is_empty() {
+        return Err(invalid("row", "切り替える部材がありません"));
+    }
+    for gid in &chosen {
+        match states.get(gid).and_then(Value::as_str) {
+            None => return Err(invalid("row", format!("部材グループ `{gid}` はありません"))),
+            Some("正常") => {}
+            Some(s) => return Err(PluginError::Unsupported(format!("{gid} が「{s}」のため断面切替を中止しました。何も変更していません"))),
+        }
+    }
+    let mut changed = Vec::new();
+    for gid in &chosen {
+        let g = doc["groups"][gid].clone();
+        if g["representation"].as_str() == Some(target) {
+            continue;
+        }
+        let sid = g["section"].as_str().unwrap_or_default().to_string();
+        let sketch = doc["sections"][&sid][target]["sketch"]
+            .as_u64()
+            .ok_or_else(|| PluginError::Unsupported(format!("断面 `{sid}` の{target}スケッチが未登録のため中止しました")))?;
+        let fid = g["feature"].as_u64().unwrap_or_default();
+        let r = run("timeline.edit", json!({"feature": fid, "set": {"profile.sketch": sketch}}))?;
+        if r["failing"].as_array().map_or(false, |f| !f.is_empty()) {
+            return Err(failed("timeline.edit", format!("{gid} の切替で他のフィーチャーが失敗しました: {}", r["failing"])));
+        }
+        doc["groups"][gid]["representation"] = json!(target);
+        changed.push(gid.clone());
+    }
+    if !changed.is_empty() {
+        save(&doc, ro)?;
+    }
+    let states = reconcile(&doc)?;
+    let label = if target == "detailed" { "実断面" } else { "簡略" };
+    show(&doc, &states, &format!("{} 件を{label}に切り替えました", changed.len()))?;
+    Ok(json!({ "changed": changed, "target": target }))
+}
+
+// ---------------------------------------------------------------- パネル
+
+fn show(doc: &Value, states: &Map<String, Value>, message: &str) -> Result<(), PluginError> {
+    let mut cells = vec![Datum { path: "/info/status".into(), value: Cell::Text(message.into()) }];
+    if let Some(groups) = doc["groups"].as_object() {
+        for (row, (gid, g)) in groups.iter().enumerate() {
+            let sid = g["section"].as_str().unwrap_or_default();
+            let cell = |key: &str, v: String| Datum { path: format!("/groups/{row}/{key}"), value: Cell::Text(v) };
+            let rep = if g["representation"] == json!("detailed") { "実断面" } else { "簡略" };
+            let corner = if g["corner"] == json!("mitre") { "留め切り" } else { "突き当て" };
+            let lines: Vec<&str> = g["lines"].as_array().map(|l| l.iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+            cells.push(cell("id", gid.clone()));
+            cells.push(cell("feature", g["feature_name"].as_str().unwrap_or_default().into()));
+            cells.push(cell("section", doc["sections"][sid]["name"].as_str().unwrap_or(sid).into()));
+            cells.push(cell("representation", rep.into()));
+            cells.push(cell("joint", corner.into()));
+            cells.push(cell("lines", lines.join(",")));
+            cells.push(cell("status", states.get(gid).and_then(Value::as_str).unwrap_or("").into()));
+        }
+    }
+    ui::clear_data(PANEL)?;
+    ui::set_data(PANEL, &cells)?;
+    ui::show_panel(PANEL, true)
+}
+
+impl exports::craft::plugin::ui_provider::Guest for Plugin {
+    /// plugin.json の runtime.ui と同じ内容を返す。
+    fn describe() -> Declarations {
+        let button = |label: &str, entry: &str| ButtonSpec { label: label.into(), icon: None, entry: entry.into() };
+        let column = |key: &str, label: &str| Column { key: key.into(), label: label.into(), unit: None };
+        let table = TableSpec {
+            bind: "/groups".into(),
+            row_id: "id".into(),
+            columns: vec![
+                column("feature", "部材"),
+                column("section", "断面"),
+                column("representation", "表現"),
+                column("joint", "接合"),
+                column("lines", "経路の線"),
+                column("status", "状態"),
+            ],
+            select: SelectionMode::Multi,
+            on_select: None,
+            on_edit: None,
+        };
+        let nodes = vec![
+            Node { widget: Widget::Group(vec![1, 2, 3]) },
+            Node {
+                widget: Widget::Toolbar(vec![
+                    button("照合", "refresh"),
+                    button("簡略へ", "to-simplified"),
+                    button("実断面へ", "to-detailed"),
+                ]),
+            },
+            Node {
+                widget: Widget::Form(FormSpec {
+                    bind: "/info".into(),
+                    fields: vec![Field { key: "status".into(), label: "結果".into(), kind: FieldKind::Text, choices: vec![], on_change: None }],
+                }),
+            },
+            Node { widget: Widget::Table(table) },
+        ];
+        let panel = PanelSpec {
+            id: PANEL.into(),
+            title: "RouteCraft".into(),
+            zones: vec![DockZone::Right, DockZone::Bottom],
+            layout: Layout { root: 0, nodes },
+        };
+        Declarations { ui_version: 1, panels: vec![panel], workspaces: vec![] }
+    }
+
+    fn on_event(_event: UiEvent) -> Result<(), PluginError> {
+        Ok(())
+    }
+    fn on_enter(_workspace: String) -> Result<(), PluginError> {
+        Ok(())
+    }
+    fn on_exit(_workspace: String) -> Result<(), PluginError> {
+        Ok(())
+    }
+}
+
+// ---------------------------------------------------------------- 補助
+
+fn run(command: &str, args: Value) -> Result<Value, PluginError> {
+    let reply = commands::run(command, &args.to_string())?;
+    serde_json::from_str(&reply).map_err(|e| failed(command, e))
+}
+
+/// スケッチ名（または番号）からフィーチャー番号を求める。
+fn sketch_id(name: &str) -> Result<u64, PluginError> {
+    let key = name.parse::<u64>().map(Value::from).unwrap_or_else(|_| json!(name));
+    let info = run("timeline.inspect", json!({ "feature": key }))?;
+    info["id"].as_u64().ok_or_else(|| invalid("sketch", format!("スケッチ `{name}` が見つかりません")))
+}
+
+fn find_section(doc: &Value, key: &str) -> Result<String, PluginError> {
+    let sections = doc["sections"].as_object().cloned().unwrap_or_default();
+    if sections.contains_key(key) {
+        return Ok(key.to_string());
+    }
+    sections
+        .iter()
+        .find(|(_, s)| s["name"] == json!(key))
+        .map(|(id, _)| id.clone())
+        .ok_or_else(|| invalid("section", format!("断面 `{key}` は登録されていません")))
+}
+
+fn text(p: &Value, key: &str) -> Result<String, PluginError> {
+    p[key]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .ok_or_else(|| invalid(key, "入力してください"))
+}
+
+fn invalid(field: &str, reason: impl ToString) -> PluginError {
+    PluginError::InvalidInput(FieldFailure { field: field.into(), reason: reason.to_string() })
+}
+
+fn failed(command: &str, reason: impl ToString) -> PluginError {
+    PluginError::CommandFailed(CommandFailure { command: command.into(), reason: reason.to_string() })
+}
+
+export!(Plugin);

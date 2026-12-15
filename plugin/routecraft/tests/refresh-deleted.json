@@ -1,0 +1,13 @@
+{
+  "entry": "refresh",
+  "design": "t-deleted.sc",
+  "expect": {
+    "reply": {
+      "result": {
+        "groups": {
+          "g2": "参照切れ"
+        }
+      }
+    }
+  }
+}
